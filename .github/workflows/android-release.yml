@@ -1,0 +1,49 @@
+name: Release SHYAM'S PLAYER APK
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: New version, higher than the last (e.g. 5.4.1)
+        required: true
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: mine
+      - uses: actions/checkout@v4
+        with:
+          repository: Clash-Projects/LastWave-Native
+          ref: 5.4.0
+          path: app
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build signed APK
+        working-directory: app
+        env:
+          V: ${{ inputs.version }}
+          B64: ${{ secrets.KEYSTORE_B64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RELEASE_KEY_ALIAS: release_key
+        run: |
+          git apply --whitespace=nowarn ../mine/shyams-android.patch
+          sed -i "s/versionName = \"5.4.0\"/versionName = \"$V\"/; s/versionCode = 41/versionCode = $((41 + GITHUB_RUN_NUMBER))/" app/build.gradle.kts
+          echo "$B64" | base64 -d > "$RUNNER_TEMP/shyam.jks"
+          export RELEASE_STORE_FILE="$RUNNER_TEMP/shyam.jks"
+          chmod +x gradlew
+          ./gradlew assembleRelease
+      - name: Publish release
+        env:
+          V: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir out
+          find app -path '*outputs/apk/release/*.apk' -exec cp {} out/ \;
+          gh release create "v$V" out/*.apk --repo "$GITHUB_REPOSITORY" --title "SHYAM'S PLAYER $V" --notes "Based on LastWave by Clash-Projects (GPL-3.0). Source changes: shyams-android.patch in this repository." --latest
